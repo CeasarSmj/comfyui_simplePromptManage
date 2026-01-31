@@ -31,7 +31,9 @@ try:
         ORJSON_AVAILABLE = False
         JSON_DUMP = json.dumps
         JSON_LOAD = json.loads
-        print("⚠️  orjson version does not support OPT_INDENT_2, falling back to standard json")
+        print(
+            "⚠️  orjson version does not support OPT_INDENT_2, falling back to standard json"
+        )
 except ImportError:
     JSON_DUMP = json.dumps
     JSON_LOAD = json.loads
@@ -61,6 +63,17 @@ CACHE_DIR.mkdir(exist_ok=True)
 
 if not LORA_PROMPTS_DIR.exists():
     logger.warning(f"Lora prompts directory not found: {LORA_PROMPTS_DIR}")
+
+def clear_cache():
+    """清理缓存目录中的所有文件"""
+    if CACHE_DIR.exists():
+        for cache_file in CACHE_DIR.glob("*.json"):
+            try:
+                cache_file.unlink()
+                logger.info(f"已删除缓存文件: {cache_file}")
+            except Exception as e:
+                logger.error(f"删除缓存文件失败 {cache_file}: {e}")
+
 
 
 # ===== 缓存管理（优化版）=====
@@ -286,7 +299,7 @@ def scan_lora_prompts(
     for image_path in image_paths:
         metadata = extract_image_metadata(image_path)
 
-        if not metadata["prompt"]:
+        if not metadata or not metadata.get("prompt", ""):
             continue
 
         # 获取类别
@@ -306,21 +319,28 @@ def scan_lora_prompts(
             else file_name.rsplit(".", 1)[0]
         )
 
+        # 确保使用相对于LORA_PROMPTS_DIR的路径
+        try:
+            relative_path = str(image_path.relative_to(LORA_PROMPTS_DIR))
+        except ValueError:
+            # 如果无法获取相对路径，使用原始路径减去LORA_PROMPTS_DIR前缀
+            relative_path = str(image_path).replace(str(LORA_PROMPTS_DIR), '').lstrip('\\/')
+
         all_references.append(
             {
                 "file_name": file_name,
                 "category": file_category,
                 "lora_name": base_name,
-                "image_url": f"/api/image?path={str(image_path)}",
-                "prompt": metadata["prompt"],
-                "negative_prompt": metadata["negative_prompt"],
-                "width": metadata["width"],
-                "height": metadata["height"],
-                "steps": metadata["steps"],
-                "sampler": metadata["sampler"],
-                "cfg_scale": metadata["cfg_scale"],
-                "seed": metadata["seed"],
-                "model": metadata["model"],
+                "image_url": f"/api/image?path={relative_path}",
+                "prompt": metadata.get("prompt", ""),
+                "negative_prompt": metadata.get("negative_prompt", ""),
+                "width": metadata.get("width", 0),
+                "height": metadata.get("height", 0),
+                "steps": metadata.get("steps", ""),
+                "sampler": metadata.get("sampler", ""),
+                "cfg_scale": metadata.get("cfg_scale", ""),
+                "seed": metadata.get("seed", ""),
+                "model": metadata.get("model", ""),
             }
         )
 
@@ -417,15 +437,40 @@ async def get_image(request: web.Request) -> web.Response:
         if not rel_path:
             return web.Response(status=400, text="Missing path parameter")
 
-        image_path = Path(rel_path)
+        # 处理可能传入的绝对路径，将其转换为相对于 LORA_PROMPTS_DIR 的路径
+        path_obj = Path(rel_path)
+        
+        # 如果是绝对路径，尝试将其转换为相对于 LORA_PROMPTS_DIR 的路径
+        if path_obj.is_absolute():
+            try:
+                # 尝试获取相对于 LORA_PROMPTS_DIR 的路径
+                rel_path = path_obj.relative_to(LORA_PROMPTS_DIR)
+            except ValueError:
+                # 如果路径不在 LORA_PROMPTS_DIR 下，则拒绝访问
+                try:
+                    path_obj = path_obj.resolve()
+                    lora_prompts_abs = LORA_PROMPTS_DIR.resolve()
+                    
+                    if not str(path_obj).startswith(str(lora_prompts_abs)):
+                        logger.warning(f"Access denied: path outside lora prompts directory")
+                        return web.Response(status=403, text="Access denied")
+                    
+                    # 重新计算相对路径
+                    rel_path = path_obj.relative_to(lora_prompts_abs)
+                except ValueError:
+                    logger.warning(f"Access denied: invalid path")
+                    return web.Response(status=403, text="Access denied")
 
-        # 安全检查
+        # 将相对路径转换为实际路径
+        image_path = LORA_PROMPTS_DIR / rel_path
+
+        # 规范化路径，防止路径穿越攻击
         try:
             image_path = image_path.resolve()
             lora_prompts_abs = LORA_PROMPTS_DIR.resolve()
 
             if not str(image_path).startswith(str(lora_prompts_abs)):
-                logger.warning(f"Access denied: path not under lora_prompts")
+                logger.warning(f"Access denied: path traversal attempt detected")
                 return web.Response(status=403, text="Access denied")
         except Exception as e:
             logger.error(f"Path validation error: {e}")
@@ -513,6 +558,9 @@ def create_app() -> web.Application:
 
 async def main(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT):
     """启动服务器"""
+    # 启动前清理缓存
+    clear_cache()
+    # 创建并启动服务器
     app = create_app()
 
     logger.info(f"Starting Prompt Reader server (Ultra Optimized)...")

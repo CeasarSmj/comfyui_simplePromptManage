@@ -209,7 +209,8 @@ def scan_and_download(lora_dir, output_dir):
                                 safe_model_name = "".join(
                                     c for c in model_name if c.isalnum() or c in (" ", "-", "_")
                                 ).strip()
-                                filename = f"{safe_model_name}_{idx}.png"
+                                # 改进文件命名，包含更多唯一标识符以避免冲突
+                                filename = f"{safe_model_name}_{category}_{idx}.png"
                                 save_path = os.path.join(example_category_dir, filename)
 
                                 # 检查同名文件是否存在
@@ -220,6 +221,7 @@ def scan_and_download(lora_dir, output_dir):
 
                                 # 下载图像
                                 logger.info(f"[{processed_images + 1}/{total_images}] 下载: {filename}")
+
                                 if download_image(image_url, save_path):
                                     # 准备 metadata
                                     png_metadata = {
@@ -295,13 +297,13 @@ def main():
 
     if args.lora_dir is None:
         # 默认: 相对于插件目录的 ComfyUI/models/loras
-        lora_dir = os.path.normpath(os.path.join(script_dir, "..", "..", "models", "loras"))
+        lora_dir = os.path.normpath(os.path.join(script_dir, "..", "..", "..", "models", "loras"))
     else:
         lora_dir = os.path.abspath(args.lora_dir)
 
     if args.output_dir is None:
         # 默认: 插件目录下的 lora_prompts
-        output_dir = os.path.join(script_dir, "lora_prompts")
+        output_dir = os.path.join(script_dir, "../lora_prompts")
     else:
         output_dir = os.path.abspath(args.output_dir)
 
