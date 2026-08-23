@@ -124,7 +124,7 @@ def save_json_metadata(image_path, metadata):
         else:
             # 标准库回退
             with open(json_path, "w", encoding="utf-8") as f:
-                JSON_DUMP(json_metadata, f, ensure_ascii=JSON_ENSURE_ASCII, indent=2)
+                f.write(JSON_DUMP(json_metadata, ensure_ascii=JSON_ENSURE_ASCII, indent=2))
 
         return True
     except Exception as e:
@@ -142,7 +142,7 @@ def load_json_file(file_path, default=None):
         else:
             # 标准库回退
             with open(file_path, "r", encoding="utf-8") as f:
-                return JSON_LOAD(f)
+                return JSON_LOAD(f.read())
     except FileNotFoundError:
         return default
     except Exception as e:
@@ -161,7 +161,7 @@ def save_json_file(file_path, data, indent=2):
         else:
             # 标准库回退
             with open(file_path, "w", encoding="utf-8") as f:
-                JSON_DUMP(data, f, ensure_ascii=JSON_ENSURE_ASCII, indent=indent)
+                f.write(JSON_DUMP(data, ensure_ascii=JSON_ENSURE_ASCII, indent=indent))
         return True
     except Exception as e:
         logger.warning(f"Error saving JSON file {file_path}: {e}")
